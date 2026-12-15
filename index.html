@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TextDiff — compare two texts, line by line</title>
+<meta name="description" content="Paste two versions of any text and see exactly what changed. Real line diff, runs entirely in your browser, nothing uploaded." />
+<meta name="color-scheme" content="dark light" />
+<style>
+  :root {
+    --bg: #0a0a0f; --panel: #12121a; --line: #24242f; --text: #ececf4; --muted: #8d8da2;
+    --accent: #8b7bff; --add: #2ea44f; --addbg: rgba(46,164,79,.13);
+    --del: #e5534b; --delbg: rgba(229,83,75,.13); --untouched: #4fd1c5;
+  }
+  html[data-theme="light"] {
+    --bg: #f6f6fa; --panel: #ffffff; --line: #e3e3ec; --text: #14141c; --muted: #66667c;
+    --accent: #5b47ec; --addbg: rgba(46,164,79,.10); --delbg: rgba(229,83,75,.10);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+    background-image: radial-gradient(700px 420px at 8% -12%, rgba(139,123,255,.20), transparent 70%),
+                      radial-gradient(600px 400px at 96% -4%, rgba(79,209,197,.10), transparent 70%);
+    background-repeat: no-repeat; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 44px 20px 90px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+  .brand span { color: var(--accent); }
+  .top-right { display: flex; gap: 8px; align-items: center; }
+  .chipbtn { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 7px 13px; font-size: 13px; cursor: pointer; font-family: inherit; }
+  .chipbtn:hover { color: var(--text); border-color: var(--accent); }
+  h1 { font-size: clamp(28px, 5vw, 40px); letter-spacing: -0.025em; line-height: 1.12; margin-top: 34px; }
+  h1 em { font-style: normal; color: var(--accent); }
+  .sub { color: var(--muted); margin-top: 12px; font-size: 15.5px; max-width: 60ch; }
+  .panes { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 28px; }
+  @media (min-width: 780px) { .panes { grid-template-columns: 1fr 1fr; } }
+  .pane { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); overflow: hidden; display: flex; flex-direction: column; }
+  .pane-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .pane-head b { font-weight: 600; color: var(--text); letter-spacing: 0; text-transform: none; font-size: 13px; }
+  textarea {
+    border: 0; background: transparent; color: var(--text); resize: vertical; min-height: 190px;
+    padding: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13.5px; line-height: 1.55; outline: none; width: 100%;
+  }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; align-items: center; }
+  .btn { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 10px; padding: 10px 14px; font-size: 13.5px; cursor: pointer; font-family: inherit; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #08080c; font-weight: 600; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; align-items: center; }
+  .stat { border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 13px; font-family: ui-monospace, Menlo, monospace; }
+  .stat.add { color: var(--add); border-color: rgba(46,164,79,.4); }
+  .stat.del { color: var(--del); border-color: rgba(229,83,75,.4); }
+  .stat.same { color: var(--untouched); border-color: rgba(79,209,197,.35); }
+  .stat.idle { color: var(--muted); }
+  .viewtoggle { margin-left: auto; display: flex; gap: 6px; }
+  .viewtoggle button { border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 12.5px; padding: 6px 11px; border-radius: 8px; cursor: pointer; font-family: inherit; }
+  .viewtoggle button[aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: rgba(139,123,255,.12); }
+  .out { margin-top: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); overflow: auto; max-height: 62vh; }
+  table { border-collapse: collapse; width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  td { padding: 1px 8px; vertical-align: top; white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
+  td.num { color: var(--muted); text-align: right; width: 1%; user-select: none; border-right: 1px solid var(--line); opacity: .7; }
+  td.sign { width: 1%; color: var(--muted); user-select: none; }
+  tr.add td { background: var(--addbg); }
+  tr.del td { background: var(--delbg); }
+  tr.add td.sign { color: var(--add); }
+  tr.del td.sign { color: var(--del); }
+  .empty { padding: 22px; color: var(--muted); font-size: 14px; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 18px; line-height: 1.6; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <div class="brand">Text<span>Diff</span></div>
+    <div class="top-right">
+      <button class="chipbtn" id="theme" type="button">light</button>
+    </div>
+  </div>
+
+  <h1>See exactly<br /><em>what changed.</em></h1>
+  <p class="sub">Paste an old version and a new version of anything — code, a contract, an essay. The diff runs in your browser; nothing is uploaded anywhere.</p>
+
+  <div class="panes">
+    <div class="pane">
+      <div class="pane-head"><b>Original</b><span>old</span></div>
+      <textarea id="left" spellcheck="false" placeholder="Paste the original text here…"></textarea>
+    </div>
+    <div class="pane">
+      <div class="pane-head"><b>Changed</b><span>new</span></div>
+      <textarea id="right" spellcheck="false" placeholder="Paste the new version here…"></textarea>
+    </div>
+  </div>
+
+  <div class="stats">
+    <span class="stat add" id="s-add">+0</span>
+    <span class="stat del" id="s-del">−0</span>
+    <span class="stat same" id="s-same">0 unchanged</span>
+    <span class="stat idle" id="s-msg">waiting for text</span>
+    <div class="viewtoggle">
+      <button type="button" id="v-unified" aria-pressed="true">unified</button>
+      <button type="button" id="v-split" aria-pressed="false">side by side</button>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <button class="btn primary" id="compare" type="button">Compare</button>
+    <button class="btn" id="swap" type="button">Swap sides</button>
+    <button class="btn" id="sample" type="button">Load an example</button>
+    <button class="btn" id="copy" type="button">Copy diff</button>
+    <button class="btn" id="download" type="button">Download .diff</button>
+    <button class="btn" id="clear" type="button">Clear</button>
+    <label class="stat idle" style="display:flex;gap:7px;align-items:center;cursor:pointer;border-style:dashed">
+      <input type="checkbox" id="opt-ws" /> ignore whitespace
+    </label>
+    <label class="stat idle" style="display:flex;gap:7px;align-items:center;cursor:pointer;border-style:dashed">
+      <input type="checkbox" id="opt-case" /> ignore case
+    </label>
+  </div>
+
+  <div class="out" id="out">
+    <p class="empty">The comparison shows up here.</p>
+  </div>
+
+  <p class="note">
+    Line diff is a longest-common-subsequence calculation over your lines, with the shared start and end trimmed off first, so it stays fast on big documents. Rendered text never leaves the page — no server, no analytics, no saves.
+  </p>
+</main>
+
+<script src="src/diff.js"></script>
+<script>
+(function () {
+  var left = document.getElementById('left');
+  var right = document.getElementById('right');
+  var out = document.getElementById('out');
+  var addEl = document.getElementById('s-add');
+  var delEl = document.getElementById('s-del');
+  var sameEl = document.getElementById('s-same');
+  var msgEl = document.getElementById('s-msg');
+  var themeBtn = document.getElementById('theme');
+  var optWs = document.getElementById('opt-ws');
+  var optCase = document.getElementById('opt-case');
+  var vUnified = document.getElementById('v-unified');
+  var vSplit = document.getElementById('v-split');
+  var view = 'unified';
+  var last = null;
+  var timer = null;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  function options() {
+    return { ignoreWhitespace: optWs.checked, ignoreCase: optCase.checked };
+  }
+
+  function compare() {
+    var a = left.value;
+    var b = right.value;
+    if (a === '' && b === '') {
+      last = null;
+      out.innerHTML = '<p class="empty">The comparison shows up here.</p>';
+      addEl.textContent = '+0';
+      delEl.textContent = '−0';
+      sameEl.textContent = '0 unchanged';
+      msgEl.textContent = 'waiting for text';
+      return;
+    }
+    var result;
+    try {
+      result = TextDiff.diff(a, b, options());
+    } catch (err) {
+      out.innerHTML = '<p class="empty">That text is too large to diff in the browser. Try a smaller section.</p>';
+      msgEl.textContent = 'too large';
+      return;
+    }
+    last = { result: result, a: a, b: b };
+    addEl.textContent = '+' + result.added;
+    delEl.textContent = '−' + result.removed;
+    sameEl.textContent = result.unchanged + ' unchanged';
+    msgEl.textContent = result.changed ? (result.added + result.removed) + ' changed' : 'identical';
+    render(result);
+  }
+
+  function render(result) {
+    if (view === 'unified') renderUnified(result);
+    else renderSplit(result);
+  }
+
+  function renderUnified(result) {
+    var rows = result.ops.map(function (op) {
+      var cls = op.type === 'add' ? 'add' : op.type === 'del' ? 'del' : '';
+      var sign = op.type === 'add' ? '+' : op.type === 'del' ? '−' : ' ';
+      var aNum = op.a === null ? '' : op.a + 1;
+      var bNum = op.b === null ? '' : op.b + 1;
+      return '<tr class="' + cls + '"><td class="num">' + aNum + '</td><td class="num">' + bNum +
+        '</td><td class="sign">' + sign + '</td><td>' + esc(op.text) + '</td></tr>';
+    }).join('');
+    out.innerHTML = '<table><tbody>' + rows + '</tbody></table>';
+  }
+
+  function splitRows(ops) {
+    var rows = [];
+    var i = 0;
+    while (i < ops.length) {
+      if (ops[i].type === 'equal') {
+        rows.push({ type: 'equal', left: ops[i], right: ops[i] });
+        i++;
+        continue;
+      }
+      var dels = [];
+      var adds = [];
+      while (i < ops.length && ops[i].type !== 'equal') {
+        if (ops[i].type === 'del') dels.push(ops[i]);
+        else adds.push(ops[i]);
+        i++;
+      }
+      var n = Math.max(dels.length, adds.length);
+      for (var k = 0; k < n; k++) {
+        rows.push({ type: 'change', left: dels[k] || null, right: adds[k] || null });
+      }
+    }
+    return rows;
+  }
+
+  function renderSplit(result) {
+    var rows = splitRows(result.ops).map(function (row) {
+      var l = row.left;
+      var r = row.right;
+      var lcls = row.type === 'equal' ? '' : (l ? 'del' : '');
+      var rcls = row.type === 'equal' ? '' : (r ? 'add' : '');
+      var lnum = l && l.a !== null ? l.a + 1 : '';
+      var rnum = r && r.b !== null ? r.b + 1 : '';
+      return '<tr>' +
+        '<td class="num ' + lcls + '">' + lnum + '</td>' +
+        '<td class="' + lcls + '">' + esc(l ? l.text : '') + '</td>' +
+        '<td class="num ' + rcls + '">' + rnum + '</td>' +
+        '<td class="' + rcls + '">' + esc(r ? r.text : '') + '</td>' +
+        '</tr>';
+    }).join('');
+    out.innerHTML = '<table><tbody>' + rows + '</tbody></table>';
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(compare, 220);
+  }
+
+  left.addEventListener('input', schedule);
+  right.addEventListener('input', schedule);
+  optWs.addEventListener('change', compare);
+  optCase.addEventListener('change', compare);
+
+  document.getElementById('compare').addEventListener('click', compare);
+
+  document.getElementById('swap').addEventListener('click', function () {
+    var tmp = left.value;
+    left.value = right.value;
+    right.value = tmp;
+    compare();
+  });
+
+  document.getElementById('sample').addEventListener('click', function () {
+    left.value = [
+      'function greet(name) {',
+      '  console.log("hello " + name);',
+      '}',
+      '',
+      'greet("world");',
+      'export default greet;'
+    ].join('\n');
+    right.value = [
+      'function greet(name, greeting = "hello") {',
+      '  if (!name) throw new Error("name required");',
+      '  console.log(greeting + " " + name);',
+      '}',
+      '',
+      'greet("world");',
+      'greet("sravan", "hey");',
+      'export default greet;'
+    ].join('\n');
+    compare();
+  });
+
+  document.getElementById('clear').addEventListener('click', function () {
+    left.value = '';
+    right.value = '';
+    compare();
+  });
+
+  document.getElementById('copy').addEventListener('click', function () {
+    if (!last) return;
+    var text = TextDiff.unified(last.a, last.b, options());
+    var btn = this;
+    function done(ok) {
+      btn.textContent = ok ? 'Copied' : 'Copy failed';
+      setTimeout(function () { btn.textContent = 'Copy diff'; }, 1400);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      ta.remove();
+      done(ok);
+    }
+  });
+
+  document.getElementById('download').addEventListener('click', function () {
+    if (!last) return;
+    var text = TextDiff.unified(last.a, last.b, options());
+    var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'changes.diff';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  });
+
+  function setView(next) {
+    view = next;
+    vUnified.setAttribute('aria-pressed', String(next === 'unified'));
+    vSplit.setAttribute('aria-pressed', String(next === 'split'));
+    if (last) render(last.result);
+  }
+  vUnified.addEventListener('click', function () { setView('unified'); });
+  vSplit.addEventListener('click', function () { setView('split'); });
+
+  function setTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    themeBtn.textContent = t === 'light' ? 'dark' : 'light';
+    try { localStorage.setItem('textdiff-theme', t); } catch (e) {}
+  }
+  themeBtn.addEventListener('click', function () {
+    setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+  });
+  try {
+    var saved = localStorage.getItem('textdiff-theme');
+    if (saved) setTheme(saved);
+    else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) setTheme('light');
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
